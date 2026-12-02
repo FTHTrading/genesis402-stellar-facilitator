@@ -1,0 +1,27 @@
+[package]
+name = "erc8004-registry"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Non-custodial Stellar Soroban ERC-8004 Agent Identity Registry: owner-authorized register, batch_register, update_uri, transfer_agent, and deterministic u64 agent IDs. Zero fee logic."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = "29.0.1"
+
+[dev-dependencies]
+soroban-sdk = { version = "29.0.1", features = ["testutils"] }
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
