@@ -30,6 +30,14 @@ export const USDC_SAC: Readonly<Record<string, string>> = {
   [STELLAR_PUBNET]: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
 };
 
+/**
+ * Deployed `x402-settle` Soroban settlement contract IDs per network (T2 path).
+ * Mainnet is intentionally unset until deployed and explicitly configured via X402_SETTLE_CONTRACT.
+ */
+export const X402_SETTLE_CONTRACT: Readonly<Record<string, string>> = {
+  [STELLAR_TESTNET]: "CDWAJIUNSSVZFLN5FIJ3IHFHABILGEVGNYPYQMQLHFLET7JVJPXLPTHD",
+};
+
 export const USDC_DECIMALS = 7;
 
 export const SUPPORTED_X402_VERSION = 2;

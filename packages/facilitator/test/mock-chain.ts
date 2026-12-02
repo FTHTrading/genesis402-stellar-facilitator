@@ -1,11 +1,13 @@
 import { Account, type Transaction } from "@stellar/stellar-sdk";
-import type { ChainClient, SimulationResult, TransferEvent } from "../src/chain.js";
+import type { ChainClient, SettledEvent, SimulationResult, TransferEvent } from "../src/chain.js";
 
 export interface MockChainOptions {
   currentLedger: number;
   facilitatorAddress: string;
   /** Transfers the mock "simulation" reports; defaults to echoing the request. */
   transfers?: TransferEvent[] | ((tx: Transaction) => TransferEvent[]);
+  /** Optional T2 `settled` events reported by the mock simulation. */
+  settledEvents?: SettledEvent[] | ((tx: Transaction) => SettledEvent[]);
   minResourceFee?: string;
   simulationError?: string;
   sendStatus?: "PENDING" | "ERROR" | "DUPLICATE" | "TRY_AGAIN_LATER";
@@ -37,10 +39,15 @@ export class MockChain implements ChainClient {
       typeof this.o.transfers === "function"
         ? this.o.transfers(tx)
         : (this.o.transfers ?? [expected]);
+    const settledEvents =
+      typeof this.o.settledEvents === "function"
+        ? this.o.settledEvents(tx)
+        : this.o.settledEvents;
     return {
       ok: true,
       minResourceFee: this.o.minResourceFee ?? "1000",
       transfers,
+      ...(settledEvents !== undefined ? { settledEvents } : {}),
       assemble: (t) => t,
     };
   }

@@ -177,15 +177,17 @@ nonce?: string;
 issuedAt?: string;
 receiptId?: string;
 }): G402ReceiptV1 {
-const core = {
+const txHash = sanitizeField(params.txHash ?? "", 128) || undefined;
+const nonce = sanitizeField(params.nonce ?? "", 128) || undefined;
+const core: Omit<G402ReceiptV1, "version" | "receiptId" | "receiptHash"> = {
 network: sanitizeField(params.network, 64),
 asset: sanitizeField(params.asset, 128),
 payer: sanitizeField(params.payer, 128),
 payTo: sanitizeField(params.payTo, 128),
 totalAmount: params.totalAmount,
 items: params.items,
-txHash: sanitizeField(params.txHash ?? "", 128) || undefined,
-nonce: sanitizeField(params.nonce ?? "", 128) || undefined,
+...(txHash ? { txHash } : {}),
+...(nonce ? { nonce } : {}),
 issuedAt: sanitizeField(params.issuedAt ?? new Date().toISOString(), 64),
 };
 
@@ -333,7 +335,7 @@ execResult = await runner.executeBatch({
   network,
   asset,
   payer,
-  nonce,
+  ...(nonce ? { nonce } : {}),
   items: normalized.items,
   totalAmount: totalAmountStr,
 });
@@ -343,11 +345,12 @@ let feeTotal = 0n;
 execResult = { ok: true, itemTxHashes: itemHashes };
 
 for (let i = 0; i < normalized.items.length; i += 1) {
+  const item = normalized.items[i]!;
   const stepRes = await runner.executeSingleItem({
     network,
     asset,
     payer,
-    item: normalized.items[i],
+    item,
     index: i,
   });
   if (!stepRes.ok) {
@@ -366,7 +369,8 @@ for (let i = 0; i < normalized.items.length; i += 1) {
   }
 }
 if (execResult.ok) {
-  execResult.txHash = itemHashes[itemHashes.length - 1];
+  const lastHash = itemHashes[itemHashes.length - 1];
+  if (lastHash !== undefined) execResult.txHash = lastHash;
   execResult.feeStroops = feeTotal.toString();
 }
 } else {
@@ -403,7 +407,7 @@ return {
   status: 502,
   errorCode: execResult.errorCode || "batch_settlement_failed",
   errorMessage: execResult.errorMessage || "Batch settlement failed",
-  txHash: execResult.txHash,
+  ...(execResult.txHash ? { txHash: execResult.txHash } : {}),
   totalAmount: totalAmountStr,
   feeStroops: feeStr,
 };
@@ -413,7 +417,7 @@ if (nonceKey && runner.nonceRegistry) {
 await runner.nonceRegistry.claimNonce(nonceKey);
 }
 
-const primaryPayTo = sanitizeField(request.payTo ?? normalized.items[0].to, 128);
+const primaryPayTo = sanitizeField(request.payTo ?? normalized.items[0]!.to, 128);
 const receipt = emitG402Receipt({
 network,
 asset,
@@ -421,15 +425,15 @@ payer,
 payTo: primaryPayTo,
 totalAmount: totalAmountStr,
 items: normalized.items,
-txHash: execResult.txHash,
-nonce,
-issuedAt: request.issuedAt,
+...(execResult.txHash ? { txHash: execResult.txHash } : {}),
+...(nonce ? { nonce } : {}),
+...(request.issuedAt ? { issuedAt: request.issuedAt } : {}),
 });
 
 return {
 ok: true,
 status: 200,
-txHash: execResult.txHash,
+...(execResult.txHash ? { txHash: execResult.txHash } : {}),
 totalAmount: totalAmountStr,
 feeStroops: feeStr,
 receipt,

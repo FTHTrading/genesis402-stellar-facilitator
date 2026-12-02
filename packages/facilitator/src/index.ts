@@ -6,4 +6,7 @@ export * from "./verify.js";
 export * from "./retry.js";
 export * from "./chain.js";
 export * from "./facilitator.js";
+export * from "./batch-receipt.js";
+export * from "./mainnet-batch.js";
+export * from "./batch-route.js";
 export * from "./app.js";

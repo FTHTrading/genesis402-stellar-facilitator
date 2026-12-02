@@ -43,15 +43,14 @@ export async function handleBatchSettleHttp(
     network,
     asset,
     payer,
-    payTo,
-    nonce,
+    ...(payTo ? { payTo } : {}),
+    ...(nonce ? { nonce } : {}),
     allowedAssets: config.allowedAssets,
-    maxTotalAmount,
-    maxFeeStroops,
+    ...(maxTotalAmount !== undefined ? { maxTotalAmount } : {}),
+    ...(maxFeeStroops !== undefined ? { maxFeeStroops } : {}),
     items,
-    issuedAt,
-    deadlineEpochSec:
-      typeof body?.deadlineEpochSec === "number" ? body.deadlineEpochSec : undefined,
+    ...(issuedAt ? { issuedAt } : {}),
+    ...(typeof body?.deadlineEpochSec === "number" ? { deadlineEpochSec: body.deadlineEpochSec } : {}),
     nowEpochSec: Math.floor(Date.now() / 1000),
   };
 

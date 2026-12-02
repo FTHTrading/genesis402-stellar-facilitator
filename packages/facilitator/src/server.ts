@@ -45,12 +45,14 @@ export function facilitatorFromEnv(env: NodeJS.ProcessEnv = process.env): Stella
   const feeBudget = envInt(env, "FEE_BUDGET_STROOPS_PER_HOUR");
   const perSeller = envInt(env, "FEE_BUDGET_PER_SELLER_STROOPS_PER_HOUR");
   const sellerCap = envInt(env, "MAX_SETTLES_PER_SELLER_PER_HOUR");
+  const settlementContract = env["X402_SETTLE_CONTRACT"];
   return new StellarFacilitator({
     network,
     signer: Keypair.fromSecret(secret),
     chain,
     nonceStore: new SqliteNonceStore(env["NONCE_DB_PATH"] ?? "./facilitator-nonces.sqlite"),
     allowedAssets: allowed,
+    ...(settlementContract !== undefined ? { settlementContract } : {}),
     ...(maxFee !== undefined ? { maxTransactionFeeStroops: maxFee } : {}),
     ...(feeBudget !== undefined ? { feeBudgetStroopsPerHour: feeBudget } : {}),
     ...(perSeller !== undefined ? { feeBudgetPerSellerStroopsPerHour: perSeller } : {}),
@@ -74,6 +76,11 @@ export function sellerTokensFromEnv(env: NodeJS.ProcessEnv = process.env): strin
   return (env["SELLER_TOKENS"] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 }
 
+/** FACILITATOR_ENABLE_MAINNET: strictly "true" enables mainnet batch gate; anything else fails closed to false. */
+export function enableMainnetFromEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env["FACILITATOR_ENABLE_MAINNET"]?.trim() === "true";
+}
+
 // Main-module guard that holds on Windows (C:\...) and POSIX (/home/...) under node and tsx, and through symlinks.
 try {
   if (process.argv[1]) process.argv[1] = realpathSync(process.argv[1]);
@@ -83,10 +90,11 @@ try {
 if (process.argv[1] && import.meta.url === new URL("file:///" + process.argv[1].replace(/\\/g, "/").replace(/^\/+/, "")).href) {
   const facilitator = facilitatorFromEnv();
   const sellerTokens = sellerTokensFromEnv();
+  const enableMainnet = enableMainnetFromEnv();
   const port = envInt(process.env, "PORT") ?? 4021;
-  serve({ fetch: createApp(facilitator, { sellerTokens }).fetch, port }, (info) => {
+  serve({ fetch: createApp(facilitator, { sellerTokens, enableMainnet }).fetch, port }, (info) => {
     console.log(
-      `genesis402-stellar-facilitator listening on http://localhost:${info.port} (${facilitator.network}, signer ${facilitator.address}, assets ${[...facilitator.allowedAssets].join(",")}, sellerAuth ${sellerTokens.length ? "bearer" : "open"})`,
+      `genesis402-stellar-facilitator listening on http://localhost:${info.port} (${facilitator.network}, signer ${facilitator.address}, assets ${[...facilitator.allowedAssets].join(",")}, sellerAuth ${sellerTokens.length ? "bearer" : "open"}, mainnetEnabled ${enableMainnet})`,
     );
   });
 }

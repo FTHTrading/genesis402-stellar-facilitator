@@ -1,6 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
+import type { BatchSettlementRunner, NonceRegistry } from "./batch-receipt.js";
+import { handleBatchSettleHttp } from "./batch-route.js";
 import type { StellarFacilitator } from "./facilitator.js";
 import { FacilitatorRequestSchema } from "./types.js";
 
@@ -10,14 +12,24 @@ const CLAIM_KEY = /^[A-Za-z0-9_-]{8,128}$/;
 
 export interface AppOptions {
   /**
-   * Seller authentication (threat model Elevation.4). When non-empty, /verify
-   * and /settle require `Authorization: Bearer <token>` with one of these
-   * tokens; when empty the API is open (self-host default, put it behind the
-   * seller's network). /supported advertises which mode is active. In bearer
-   * mode a claim key is scoped to the token that presented it, so one seller
-   * cannot read another seller's settlement outcome even with its key.
+   * Seller authentication (threat model Elevation.4). When non-empty, /verify,
+   * /settle, and /settle/batch require `Authorization: Bearer <token>` with one
+   * of these tokens; when empty the API is open (self-host default, put it
+   * behind the seller's network). /supported advertises which mode is active.
+   * In bearer mode a claim key is scoped to the token that presented it, so one
+   * seller cannot read another seller's settlement outcome even with its key.
    */
   sellerTokens?: readonly string[];
+  /**
+   * Explicit mainnet live-gate for `POST /settle/batch` (FACILITATOR_ENABLE_MAINNET=true).
+   * Fail-closed: defaults to false.
+   */
+  enableMainnet?: boolean;
+  /**
+   * Optional batch execution runner for `POST /settle/batch`. If omitted,
+   * requests fail closed with 502 `no_batch_runner` after validation.
+   */
+  batchRunner?: BatchSettlementRunner;
 }
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest();
@@ -36,6 +48,19 @@ export function createApp(facilitator: StellarFacilitator, options: AppOptions =
   const tokens = (options.sellerTokens ?? []).map((t) => t.trim()).filter(Boolean);
   const tokenHashes = tokens.map(sha256);
   const mode = tokens.length > 0 ? "bearer" : "open";
+  const enableMainnet = options.enableMainnet === true;
+  const fallbackNonces = new Set<string>();
+  const defaultNonceRegistry: NonceRegistry = {
+    hasNonce: (key) => fallbackNonces.has(key),
+    claimNonce: (key) => {
+      fallbackNonces.add(key);
+    },
+  };
+  const batchRunner: BatchSettlementRunner = {
+    nonceRegistry: options.batchRunner?.nonceRegistry ?? defaultNonceRegistry,
+    ...(options.batchRunner?.executeBatch ? { executeBatch: options.batchRunner.executeBatch } : {}),
+    ...(options.batchRunner?.executeSingleItem ? { executeSingleItem: options.batchRunner.executeSingleItem } : {}),
+  };
   app.use(
     "*",
     cors({ origin: "*", allowMethods: ["GET", "POST", "OPTIONS"], allowHeaders: ["content-type", "idempotency-key", "authorization"] }),
@@ -62,12 +87,20 @@ export function createApp(facilitator: StellarFacilitator, options: AppOptions =
       name: "genesis402-stellar-facilitator",
       network: facilitator.network,
       sellerAuth: mode,
-      endpoints: ["/supported", "/verify", "/settle", "/health"],
+      mainnetEnabled: enableMainnet,
+      endpoints: ["/supported", "/verify", "/settle", "/settle/batch", "/health"],
     }),
   );
 
   app.get("/health", (c) =>
-    c.json({ status: "ok", network: facilitator.network, signer: facilitator.address, sellerAuth: mode, ...facilitator.usage() }),
+    c.json({
+      status: "ok",
+      network: facilitator.network,
+      signer: facilitator.address,
+      sellerAuth: mode,
+      mainnetEnabled: enableMainnet,
+      ...facilitator.usage(),
+    }),
   );
 
   app.get("/supported", (c) => {
@@ -106,6 +139,24 @@ export function createApp(facilitator: StellarFacilitator, options: AppOptions =
       return c.json(result, 429, { "retry-after": "600" });
     }
     return c.json(result);
+  });
+
+  app.post("/settle/batch", async (c) => {
+    const auth = authenticate(c);
+    if (!auth.ok) return unauthorized(c);
+    const raw = await c.req.json().catch(() => null);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return c.json(
+        { ok: false, status: 400, errorCode: "invalid_request", totalAmount: "0", feeStroops: "0" },
+        400,
+      );
+    }
+    const outcome = await handleBatchSettleHttp(raw as Record<string, unknown>, batchRunner, {
+      allowedAssets: [...facilitator.allowedAssets],
+      enableMainnet,
+      defaultMaxFeeStroops: String(facilitator.maxTransactionFeeStroops),
+    });
+    return c.json(outcome, outcome.status);
   });
 
   return app;

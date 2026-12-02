@@ -156,7 +156,11 @@ describe("StellarFacilitator.supported", () => {
         x402Version: 2,
         scheme: "exact",
         network: "stellar:testnet",
-        extra: { areFeesSponsored: true, assets: ["CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"] },
+        extra: {
+          areFeesSponsored: true,
+          assets: ["CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"],
+          settlementContract: "CDWAJIUNSSVZFLN5FIJ3IHFHABILGEVGNYPYQMQLHFLET7JVJPXLPTHD",
+        },
       },
     ]);
     expect(s.signers["stellar:*"]).toEqual([facilitator.publicKey()]);

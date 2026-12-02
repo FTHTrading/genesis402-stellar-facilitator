@@ -66,6 +66,115 @@ export function transferArgs(payer: string, payTo: string, amount: string): xdr.
   ];
 }
 
+export interface BuildSettleOffline extends BuildPaymentOffline {
+  /** Deployed `x402-settle` Soroban settlement contract ID (C...). */
+  settlementContract: string;
+  /** 32-byte quote nonce as 64-character hex string. */
+  quoteNonce: string;
+  /** Inclusive ledger expiry passed to `x402-settle.settle`. Defaults to `validUntilLedgerSeq`. */
+  expiryLedger?: number;
+  /** Optional custom sub-invocations (used in negative tests). Defaults to `[transferInvocation(...)]`. */
+  subInvocations?: xdr.SorobanAuthorizedInvocation[];
+}
+
+export function settleArgs(
+  payer: string,
+  payTo: string,
+  asset: string,
+  amount: string,
+  quoteNonceHex: string,
+  expiryLedger: number,
+): xdr.ScVal[] {
+  const nonceBytes = Buffer.from(quoteNonceHex, "hex");
+  if (nonceBytes.length !== 32) {
+    throw new Error(`quoteNonce must be 32 bytes (64 hex chars), got ${nonceBytes.length} bytes`);
+  }
+  return [
+    new Address(payer).toScVal(),
+    new Address(payTo).toScVal(),
+    new Address(asset).toScVal(),
+    nativeToScVal(BigInt(amount), { type: "i128" }),
+    xdr.ScVal.scvBytes(nonceBytes),
+    nativeToScVal(expiryLedger, { type: "u32" }),
+  ];
+}
+
+/** Builds the T2 `x402-settle.settle(...)` root invocation with its single `token.transfer` sub-invocation. */
+export function settleInvocation(
+  settlementContract: string,
+  payer: string,
+  payTo: string,
+  asset: string,
+  amount: string,
+  quoteNonceHex: string,
+  expiryLedger: number,
+  subInvocations?: xdr.SorobanAuthorizedInvocation[],
+): xdr.SorobanAuthorizedInvocation {
+  return new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({
+        contractAddress: new Address(settlementContract).toScAddress(),
+        functionName: "settle",
+        args: settleArgs(payer, payTo, asset, amount, quoteNonceHex, expiryLedger),
+      }),
+    ),
+    subInvocations: subInvocations ?? [transferInvocation(payer, payTo, asset, amount)],
+  });
+}
+
+/**
+ * Builds the base64 transaction XDR for a T2 `x402-settle.settle(...)` payload offline,
+ * signing the payer's auth entry over the root `settle` invocation and its `token.transfer` sub-invocation.
+ */
+export async function buildSettleTransactionOffline(opts: BuildSettleOffline): Promise<string> {
+  const expiryLedger = opts.expiryLedger ?? opts.validUntilLedgerSeq;
+  const invocation = settleInvocation(
+    opts.settlementContract,
+    opts.payer,
+    opts.payTo,
+    opts.asset,
+    opts.amount,
+    opts.quoteNonce,
+    expiryLedger,
+    opts.subInvocations,
+  );
+  const auth: xdr.SorobanAuthorizationEntry[] = [];
+  if (opts.signer) {
+    const signer = opts.signer;
+    auth.push(
+      await authorizeInvocation({
+        signer:
+          signer instanceof Keypair
+            ? signer
+            : async (_preimage, payload) => ({
+                signature: await signer(payload),
+                publicKey: opts.payer,
+              }),
+        publicKey: opts.payer,
+        validUntilLedgerSeq: opts.validUntilLedgerSeq,
+        invocation,
+        networkPassphrase: opts.networkPassphrase,
+      }),
+    );
+  }
+  const source = new Account(opts.sourceAccount ?? opts.payer, opts.sequence ?? "0");
+  const tx = new TransactionBuilder(source, {
+    fee: BASE_FEE,
+    networkPassphrase: opts.networkPassphrase,
+  })
+    .addOperation(
+      Operation.invokeContractFunction({
+        contract: opts.settlementContract,
+        function: "settle",
+        args: settleArgs(opts.payer, opts.payTo, opts.asset, opts.amount, opts.quoteNonce, expiryLedger),
+        auth,
+      }),
+    )
+    .setTimeout(300)
+    .build();
+  return tx.toXDR();
+}
+
 /**
  * Builds the base64 transaction XDR that the x402 Stellar `exact` payload
  * carries, without any network access: one `invokeHostFunction` operation that

@@ -23,11 +23,23 @@ export interface TransferEvent {
   amount: bigint;
 }
 
+/** One `x402-settle` `settled` event observed in simulation (topics [settled, payer, seller], data {token, amount, nonce, ledger}). */
+export interface SettledEvent {
+  contract: string;
+  payer: string;
+  seller: string;
+  token: string;
+  amount: bigint;
+  nonce: string;
+  ledger: number;
+}
+
 export type SimulationResult =
   | {
       ok: true;
       minResourceFee: string;
       transfers: TransferEvent[];
+      settledEvents?: SettledEvent[];
       /** Applies the simulation's footprint and resource fee to the transaction. */
       assemble: (tx: Transaction) => Transaction;
     }
@@ -97,6 +109,56 @@ export function transfersFromEvents(events: readonly xdr.DiagnosticEvent[]): Tra
   return out;
 }
 
+/** Turns one diagnostic event into a SettledEvent when it is an `x402-settle` `settled` event; otherwise undefined. */
+export function parseSettledEvent(ev: xdr.DiagnosticEvent): SettledEvent | undefined {
+  const event = ev.event;
+  if (event.type !== xdr.ContractEventType.contract || !event.contractId) return undefined;
+  const v0 = event.body.v0;
+  const topics = v0.topics;
+  if (topics.length < 3) return undefined;
+  const first = topics[0]!;
+  if (first.type !== "scvSymbol") return undefined;
+  if (String(scValToNative(first)) !== "settled") return undefined;
+  const contract = contractIdToStrKey(event.contractId);
+  const payer = scValToNative(topics[1]!);
+  const seller = scValToNative(topics[2]!);
+  const data: unknown = scValToNative(v0.data);
+  if (typeof payer !== "string" || typeof seller !== "string" || !data || typeof data !== "object") {
+    return undefined;
+  }
+  const d = data as Record<string, unknown>;
+  const token = d["token"];
+  const amount = d["amount"];
+  const rawNonce = d["nonce"];
+  const ledger = d["ledger"];
+  const nonce =
+    rawNonce instanceof Uint8Array
+      ? Buffer.from(rawNonce).toString("hex")
+      : typeof rawNonce === "string"
+        ? rawNonce.toLowerCase()
+        : undefined;
+  if (
+    typeof token !== "string" ||
+    typeof amount !== "bigint" ||
+    !nonce ||
+    !/^[0-9a-f]{64}$/.test(nonce) ||
+    typeof ledger !== "number"
+  ) {
+    return undefined;
+  }
+  return { contract, payer, seller, token, amount, nonce, ledger };
+}
+
+/** `x402-settle` `settled` events observed in simulation. */
+export function settledEventsFromEvents(events: readonly xdr.DiagnosticEvent[]): SettledEvent[] {
+  const out: SettledEvent[] = [];
+  for (const ev of events) {
+    const s = parseSettledEvent(ev);
+    if (s) out.push(s);
+  }
+  return out;
+}
+
 export class RpcChainClient implements ChainClient {
   readonly server: rpc.Server;
   readonly horizon: Horizon.Server;
@@ -156,6 +218,7 @@ export class RpcChainClient implements ChainClient {
       ok: true,
       minResourceFee: sim.minResourceFee,
       transfers: transfersFromEvents(sim.events),
+      settledEvents: settledEventsFromEvents(sim.events),
       assemble: (t) => rpc.assembleTransaction(t, sim).build(),
     };
   }

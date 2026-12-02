@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { settleBatch as settleBatchCall, type BatchSettleOutcome, type BatchSettleRequest } from "./batch.js";
 import { InMemoryPendingStore, PendingStoreBusyError, isStoreBusyError, type LeaseHandle, type PendingRecord, type PendingStore } from "./pending-store.js";
 import {
   HEADER_PAYMENT_LEGACY,
@@ -107,6 +108,8 @@ export interface Paywall {
   requirements(price: string, method?: string): PaymentRequirements;
   paymentRequired(price: string, resource: ResourceInfo, error?: string, method?: string): PaymentRequired;
   handle(input: HandleInput): Promise<HandleResult>;
+  /** Batch-settle multiple items through the facilitator's POST /settle/batch and verify the returned g402-receipt-v1. */
+  settleBatch(request: BatchSettleRequest): Promise<BatchSettleOutcome>;
 }
 
 /** Fixed, client-safe reason codes. Anything else from upstream is collapsed to one of these. */
@@ -439,6 +442,20 @@ export function createPaywall(cfg: PaywallConfig): Paywall {
         }
         throw err;
       }
+    },
+    settleBatch(request: BatchSettleRequest): Promise<BatchSettleOutcome> {
+      return settleBatchCall(
+        {
+          facilitatorUrl: cfg.facilitatorUrl,
+          ...(cfg.facilitatorToken ? { facilitatorToken: cfg.facilitatorToken } : {}),
+          network: config.network,
+          asset: config.asset,
+          payTo: config.payTo,
+          fetch: fetchImpl,
+          timeoutMs: facilitatorTimeoutMs,
+        },
+        request,
+      );
     },
   };
 }

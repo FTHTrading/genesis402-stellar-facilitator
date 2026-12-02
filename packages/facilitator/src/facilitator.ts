@@ -6,7 +6,7 @@ import {
   TransactionBuilder,
   type Account,
 } from "@stellar/stellar-sdk";
-import type { ChainClient, TransferEvent } from "./chain.js";
+import type { ChainClient, SettledEvent, TransferEvent } from "./chain.js";
 import {
   DEFAULT_INCLUSION_FEE_STROOPS,
   DEFAULT_MAX_TRANSACTION_FEE_STROOPS,
@@ -14,6 +14,7 @@ import {
   SCHEME_EXACT,
   SUPPORTED_X402_VERSION,
   USDC_SAC,
+  X402_SETTLE_CONTRACT,
   isStellarNetwork,
   passphraseFor,
 } from "./constants.js";
@@ -50,6 +51,11 @@ export interface FacilitatorOptions {
    * entry must be a valid contract strkey; the constructor fails closed otherwise.
    */
   allowedAssets?: readonly string[];
+  /**
+   * Optional allowlisted `x402-settle` Soroban settlement contract for T2 payloads.
+   * Defaults to `X402_SETTLE_CONTRACT[network]` when known; pass `""` to disable T2.
+   */
+  settlementContract?: string;
   /** Safety ceiling for the simulation-derived fee (stroops). Default 50,000. */
   maxTransactionFeeStroops?: number;
   /** Inclusion fee bid on top of the resource fee (stroops). Default 100. */
@@ -157,6 +163,7 @@ export class StellarFacilitator {
   readonly signer: Keypair;
   readonly address: string;
   readonly allowedAssets: ReadonlySet<string>;
+  readonly settlementContract: string | undefined;
   readonly maxTransactionFeeStroops: number;
   readonly inclusionFeeStroops: number;
   readonly settleDeadlineMs: number;
@@ -190,6 +197,16 @@ export class StellarFacilitator {
       if (!StrKey.isValidContract(a)) throw new Error(`allowedAssets entry is not a contract strkey: ${a}`);
     }
     this.allowedAssets = new Set(allowed);
+    const rawSettleContract =
+      opts.settlementContract !== undefined ? opts.settlementContract.trim() : (X402_SETTLE_CONTRACT[opts.network] ?? "");
+    if (rawSettleContract) {
+      if (!StrKey.isValidContract(rawSettleContract)) {
+        throw new Error(`settlementContract is not a contract strkey: ${rawSettleContract}`);
+      }
+      this.settlementContract = rawSettleContract;
+    } else {
+      this.settlementContract = undefined;
+    }
     this.maxTransactionFeeStroops = guardInt(opts.maxTransactionFeeStroops, DEFAULT_MAX_TRANSACTION_FEE_STROOPS, "maxTransactionFeeStroops", warn);
     this.inclusionFeeStroops = guardInt(opts.inclusionFeeStroops, DEFAULT_INCLUSION_FEE_STROOPS, "inclusionFeeStroops", warn);
     const deadline = opts.settleDeadlineMs;
@@ -219,7 +236,11 @@ export class StellarFacilitator {
           x402Version: SUPPORTED_X402_VERSION,
           scheme: SCHEME_EXACT,
           network: this.network,
-          extra: { areFeesSponsored: true, assets: [...this.allowedAssets] },
+          extra: {
+            areFeesSponsored: true,
+            assets: [...this.allowedAssets],
+            ...(this.settlementContract ? { settlementContract: this.settlementContract } : {}),
+          },
         },
       ],
       extensions: [],
@@ -490,6 +511,7 @@ export class StellarFacilitator {
       currentLedger,
       estimatedLedgerSeconds,
       nonceStore: this.nonces,
+      ...(this.settlementContract ? { settlementContract: this.settlementContract } : {}),
     };
     let s = verifyStatic(payload, requirements, ctx);
     if (!s.ok && s.reason === "invalid_exact_stellar_payload_nonce_reused" && s.payer && s.nonce) {
@@ -564,6 +586,17 @@ export class StellarFacilitator {
     }
     const eventError = checkTransfers(sim.transfers, expected);
     if (eventError) return { ok: false, reason: eventError, payer: s.payer };
+    if (s.mode === "t2") {
+      const settledError = checkSettledEvents(sim.settledEvents ?? [], {
+        contract: this.settlementContract!,
+        payer: s.payer,
+        seller: requirements.payTo,
+        token: requirements.asset,
+        amount: BigInt(requirements.amount),
+        nonce: s.quoteNonce!,
+      });
+      if (settledError) return { ok: false, reason: settledError, payer: s.payer };
+    }
     return { ok: true, rebuilt, assemble: sim.assemble, feeStroops: settlementFee };
   }
 
@@ -627,5 +660,22 @@ export function checkTransfers(transfers: TransferEvent[], expected: TransferEve
   if (t.from !== expected.from) return "invalid_exact_stellar_payload_event_wrong_from";
   if (t.to !== expected.to) return "invalid_exact_stellar_payload_event_wrong_to";
   if (t.amount !== expected.amount) return "invalid_exact_stellar_payload_event_wrong_amount";
+  return undefined;
+}
+
+/** T2 contract path: simulation must emit exactly one `settled` event matching the quote. */
+export function checkSettledEvents(
+  events: SettledEvent[],
+  expected: Omit<SettledEvent, "ledger">,
+): string | undefined {
+  if (events.length === 0) return "invalid_exact_stellar_payload_no_settled_event";
+  if (events.length > 1) return "invalid_exact_stellar_payload_multiple_settled_events";
+  const e = events[0]!;
+  if (e.contract !== expected.contract) return "invalid_exact_stellar_payload_wrong_settlement_contract";
+  if (e.payer !== expected.payer) return "invalid_exact_stellar_payload_event_wrong_from";
+  if (e.seller !== expected.seller) return "invalid_exact_stellar_payload_event_wrong_to";
+  if (e.token !== expected.token) return "invalid_exact_stellar_payload_event_wrong_asset";
+  if (e.amount !== expected.amount) return "invalid_exact_stellar_payload_event_wrong_amount";
+  if (e.nonce !== expected.nonce) return "invalid_exact_stellar_payload_wrong_nonce";
   return undefined;
 }
