@@ -14,8 +14,8 @@ Once you give explicit `APPROVE` for Stellar Mainnet (`pubnet`, using `GCOMBJJ6K
 
 ```powershell
 # 1. Deploy compiled WASM to Stellar Mainnet (requires your local pubnet signer alias)
-stellar contract deploy --wasm C:\cargo-target-burnzy\wasm32v1-none\release\erc8004_registry.wasm --source <YOUR_MAINNET_KEY_ALIAS> --network mainnet
+stellar contract deploy --wasm target/wasm32v1-none/release/erc8004_registry.wasm --source <YOUR_MAINNET_KEY_ALIAS> --network mainnet
 
 # 2. Batch-mint all 28 agents in 1 atomic Soroban transaction
-stellar contract invoke --id <MAINNET_CONTRACT_ID> --source <YOUR_MAINNET_KEY_ALIAS> --network mainnet -- batch_register --owner GCOMBJJ6KDFZJB4DT24HB6ROBISHB3IUXQ2PRFJYNN7EYH6TZZ5M6SQR --agent_uris-file-path C:\Users\Kevan\genesis402-stellar-facilitator\contracts\erc8004-registry\fleet-uris.json
+stellar contract invoke --id <MAINNET_CONTRACT_ID> --source <YOUR_MAINNET_KEY_ALIAS> --network mainnet -- batch_register --owner GCOMBJJ6KDFZJB4DT24HB6ROBISHB3IUXQ2PRFJYNN7EYH6TZZ5M6SQR --agent_uris-file-path contracts/erc8004-registry/fleet-uris.json
 ```
