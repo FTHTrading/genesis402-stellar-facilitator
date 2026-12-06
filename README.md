@@ -115,6 +115,13 @@ ARCHITECTURE.md          flow and component diagram
 SECURITY.md              threat model (STRIDE) and reporting
 ```
 
+## Live Genesis402 surfaces (separate from this testnet repo)
+
+While this Stellar facilitator repository is **testnet-only and not deployed as a public host**, UnyKorn operates live Genesis402 x402 surfaces on Base mainnet and XRPL:
+
+- Live hosted MCP endpoint: https://twin.unykorn.org/mcp (and `npx -y genesis402-mcp` / `io.github.FTHTrading/genesis402-mcp`)
+- Live Genesis402 witness gateway and x402 discovery: https://genesis402.com (`/.well-known/x402`, `/status.json`)
+
 ## Not in this repository
 
 No mainnet configuration beyond the network passphrase, no bridge, no hosted instance. The settlement contract in `contracts/x402-settle` (on `main`) exists on testnet only and is not called by the facilitator yet. The only asset this repo issues is the valueless testnet demo asset `TUSDC`, created by `npm run demo:testnet` from a throwaway issuer so the automated demo can run without the manual Circle faucet; nothing here issues a production or value-bearing token. Mainnet is a separate milestone with its own review.
