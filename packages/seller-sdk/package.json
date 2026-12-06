@@ -1,13 +1,23 @@
 {
   "name": "@genesis402/stellar-seller-sdk",
   "version": "0.1.0",
+  "description": "Seller SDK and Hono paywall middleware for x402 payments on Stellar.",
   "license": "Apache-2.0",
+  "homepage": "https://genesis402.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FTHTrading/genesis402-stellar-facilitator.git",
+    "directory": "packages/seller-sdk"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": "./dist/index.js"
   },
+  "files": [
+    "dist/"
+  ],
   "dependencies": {
     "hono": "^4.13.13",
     "zod": "^4.6.7"

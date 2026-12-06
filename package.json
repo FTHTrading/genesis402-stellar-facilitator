@@ -4,6 +4,11 @@
   "private": true,
   "description": "Open-source x402 payment facilitator for Stellar (USDC via Soroban auth entries) with Bazaar-style discovery.",
   "license": "Apache-2.0",
+  "homepage": "https://genesis402.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FTHTrading/genesis402-stellar-facilitator.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=24"

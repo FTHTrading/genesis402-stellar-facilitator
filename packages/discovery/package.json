@@ -1,13 +1,23 @@
 {
   "name": "@genesis402/stellar-discovery",
   "version": "0.1.0",
+  "description": "Bazaar-style x402 resource discovery crawler and SQLite index for Stellar.",
   "license": "Apache-2.0",
+  "homepage": "https://genesis402.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FTHTrading/genesis402-stellar-facilitator.git",
+    "directory": "packages/discovery"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": "./dist/index.js"
   },
+  "files": [
+    "dist/"
+  ],
   "scripts": {
     "start": "tsx src/server.ts"
   },
