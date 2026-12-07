@@ -17,15 +17,15 @@
     "setup:testnet": "tsx scripts/setup-testnet.ts"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "17.3.0"
+    "@stellar/stellar-sdk": "17.5.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261008.1",
-    "@types/node": "24.7.0",
+    "@cloudflare/workers-types": "5.20261202.1",
+    "@types/node": "26.6.11",
     "esbuild": "0.28.2",
     "tsx": "4.23.15",
-    "typescript": "5.9.3",
-    "vitest": "5.0.5",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
     "wrangler": "4.171.0"
   }
 }
